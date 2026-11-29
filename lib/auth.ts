@@ -1,12 +1,10 @@
 import { NextAuthOptions } from 'next-auth'
 import GoogleProvider from 'next-auth/providers/google'
 import CredentialsProvider from 'next-auth/providers/credentials'
-import { PrismaAdapter } from '@auth/prisma-adapter'
 import { prisma } from '@/lib/prisma'
 import { Role } from '@prisma/client'
 
 export const authOptions: NextAuthOptions = {
-  adapter: PrismaAdapter(prisma) as any,
   session: {
     strategy: 'jwt',
   },
@@ -27,34 +25,15 @@ export const authOptions: NextAuthOptions = {
       },
       async authorize(credentials) {
         if (!credentials?.email || !credentials?.password) return null
-
         const adminEmail = process.env.ADMIN_EMAIL
         const adminPassword = process.env.ADMIN_PASSWORD
-
-        if (
-          credentials.email !== adminEmail ||
-          credentials.password !== adminPassword
-        ) {
-          return null
-        }
-
-        // Upsert admin user in DB
+        if (credentials.email !== adminEmail || credentials.password !== adminPassword) return null
         const adminUser = await prisma.user.upsert({
-          where: { email: adminEmail },
+          where: { email: adminEmail! },
           update: {},
-          create: {
-            email: adminEmail,
-            name: 'Admin',
-            role: Role.ADMIN,
-          },
+          create: { email: adminEmail!, name: 'Admin', role: Role.ADMIN },
         })
-
-        return {
-          id: adminUser.id,
-          email: adminUser.email,
-          name: adminUser.name,
-          role: adminUser.role,
-        }
+        return { id: adminUser.id, email: adminUser.email, name: adminUser.name, role: adminUser.role }
       },
     }),
   ],
@@ -64,8 +43,6 @@ export const authOptions: NextAuthOptions = {
         token.id = user.id
         token.role = (user as any).role
       }
-
-      // For Google sign-ins, fetch role from DB
       if (account?.provider === 'google' && token.email) {
         const dbUser = await prisma.user.findUnique({
           where: { email: token.email },
@@ -76,7 +53,6 @@ export const authOptions: NextAuthOptions = {
           token.role = dbUser.role
         }
       }
-
       return token
     },
     async session({ session, token }) {
@@ -87,20 +63,12 @@ export const authOptions: NextAuthOptions = {
       return session
     },
     async signIn({ user, account }) {
-      // Allow admin credentials login
       if (account?.provider === 'admin-credentials') return true
-
-      // For Google: ensure customer user exists in DB
       if (account?.provider === 'google' && user.email) {
         await prisma.user.upsert({
           where: { email: user.email },
           update: { name: user.name ?? undefined, image: user.image ?? undefined },
-          create: {
-            email: user.email,
-            name: user.name,
-            image: user.image,
-            role: Role.CUSTOMER,
-          },
+          create: { email: user.email, name: user.name, image: user.image, role: Role.CUSTOMER },
         })
       }
       return true
